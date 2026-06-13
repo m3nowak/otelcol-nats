@@ -36,3 +36,4 @@ Supported settings:
 - The receiver currently scrapes `/varz` and `/jsz?consumers=true&config=true&raft=true`.
 - JetStream metrics are skipped for endpoints where `/jsz` is unavailable.
 - Metric names intentionally stay close to `prometheus-nats-exporter` for easier dashboard reuse.
+- Label cardinality is intentionally limited: free-form string values from `/varz` and consumer descriptions or external API/deliver prefixes are not emitted as metric labels.

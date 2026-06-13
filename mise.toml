@@ -1,8 +1,9 @@
 [tools]
-"github:nats-io/nats-server" = "latest"
-"github:nats-io/natscli" = "latest"
+# Tool versions are pinned to improve reproducibility. Update them periodically.
+"github:nats-io/nats-server" = "2.11"
+"github:nats-io/natscli" = "0.2"
 go = "1.25"
-nsc = "latest"
+nsc = "2.11"
 "go:go.opentelemetry.io/collector/cmd/builder" = "0.150"
 "go:github.com/open-telemetry/opentelemetry-collector-contrib/cmd/telemetrygen" = "0.150"
 
@@ -24,6 +25,34 @@ sources = [
     "go.sum",
 ]
 outputs = ["_build/otelcol-nats/otelcol-nats"]
+
+[tasks.test]
+description = "Run unit tests"
+run = "go test ./..."
+
+[tasks.test-race]
+description = "Run unit tests with race detector"
+run = "go test -race ./..."
+
+[tasks.test-integration]
+description = "Run integration tests requiring a NATS server"
+run = "go test -tags=integration -count=1 ./..."
+
+[tasks.fmt]
+description = "Format Go source files"
+run = "gofmt -w ."
+
+[tasks.fmt-check]
+description = "Check Go source formatting"
+run = "test -z \"$(gofmt -l . | grep -v '^_build/')\""
+
+[tasks.vet]
+description = "Run go vet"
+run = "go vet ./..."
+
+[tasks.ci]
+description = "Run the same checks as the CI workflow"
+depends = ["fmt-check", "vet", "test", "test-race", "build"]
 
 [tasks.build-image]
 description = "Build the Docker image for otelcol-nats"

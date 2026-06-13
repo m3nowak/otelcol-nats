@@ -2,8 +2,10 @@ package natsjetstream
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nkeys"
@@ -144,6 +146,35 @@ func TestConnectValidatesClientConfigBeforeDialing(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "mutually exclusive") {
 		t.Fatalf("expected mutual exclusivity error, got %v", err)
+	}
+}
+
+func TestConnectRespectsCancelledContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, _, err := Connect(ctx, NewDefaultClientConfig())
+	if err == nil {
+		t.Fatal("expected error for cancelled context")
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+}
+
+func TestConnectRespectsDeadline(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Nanosecond)
+	defer cancel()
+
+	// Wait long enough that the deadline is definitely in the past.
+	time.Sleep(5 * time.Millisecond)
+
+	_, _, err := Connect(ctx, NewDefaultClientConfig())
+	if err == nil {
+		t.Fatal("expected error for expired deadline")
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected context.DeadlineExceeded, got %v", err)
 	}
 }
 

@@ -14,6 +14,11 @@ import (
 	"go.opentelemetry.io/collector/config/configcompression"
 )
 
+// MaxDecompressedPayloadSize limits the amount of memory a single decompressed
+// JetStream message can consume. Payloads exceeding this size are rejected to
+// protect the receiver from unbounded memory growth.
+const MaxDecompressedPayloadSize = 64 << 20 // 64 MiB
+
 // snappyFramingHeader is the magic header that identifies Snappy framed payloads.
 var snappyFramingHeader = []byte{
 	0xff, 0x06, 0x00, 0x00,
@@ -70,6 +75,9 @@ func CompressPayload(payload []byte, compression configcompression.Type, params 
 func DecompressPayload(payload []byte, compression string) ([]byte, error) {
 	switch normalizeCompression(configcompression.Type(compression)) {
 	case "":
+		if len(payload) > MaxDecompressedPayloadSize {
+			return nil, errPayloadTooLarge()
+		}
 		return payload, nil
 	case configcompression.TypeGzip:
 		reader, err := gzip.NewReader(bytes.NewReader(payload))
@@ -80,9 +88,12 @@ func DecompressPayload(payload []byte, compression string) ([]byte, error) {
 			return nil, fmt.Errorf("open zstd payload: %w", err)
 		}
 		defer reader.Close()
-		decoded, err := io.ReadAll(reader)
+		decoded, err := io.ReadAll(io.LimitReader(reader, MaxDecompressedPayloadSize+1))
 		if err != nil {
 			return nil, fmt.Errorf("read zstd payload: %w", err)
+		}
+		if len(decoded) > MaxDecompressedPayloadSize {
+			return nil, errPayloadTooLarge()
 		}
 		return decoded, nil
 	case configcompression.TypeZlib, configcompression.TypeDeflate:
@@ -90,7 +101,7 @@ func DecompressPayload(payload []byte, compression string) ([]byte, error) {
 		return readCompressedPayload(reader, err, string(normalizeCompression(configcompression.Type(compression))))
 	case configcompression.TypeSnappy:
 		if len(payload) >= len(snappyFramingHeader) && bytes.Equal(payload[:len(snappyFramingHeader)], snappyFramingHeader) {
-			decoded, err := io.ReadAll(snappy.NewReader(bytes.NewReader(payload)))
+			decoded, err := readAllLimited(snappy.NewReader(bytes.NewReader(payload)))
 			if err != nil {
 				return nil, fmt.Errorf("read snappy payload: %w", err)
 			}
@@ -100,15 +111,18 @@ func DecompressPayload(payload []byte, compression string) ([]byte, error) {
 		if err != nil {
 			return nil, fmt.Errorf("read snappy payload: %w", err)
 		}
+		if len(decoded) > MaxDecompressedPayloadSize {
+			return nil, errPayloadTooLarge()
+		}
 		return decoded, nil
 	case configcompression.TypeSnappyFramed:
-		decoded, err := io.ReadAll(snappy.NewReader(bytes.NewReader(payload)))
+		decoded, err := readAllLimited(snappy.NewReader(bytes.NewReader(payload)))
 		if err != nil {
 			return nil, fmt.Errorf("read x-snappy-framed payload: %w", err)
 		}
 		return decoded, nil
 	case configcompression.TypeLz4:
-		decoded, err := io.ReadAll(lz4.NewReader(bytes.NewReader(payload)))
+		decoded, err := readAllLimited(lz4.NewReader(bytes.NewReader(payload)))
 		if err != nil {
 			return nil, fmt.Errorf("read lz4 payload: %w", err)
 		}
@@ -124,11 +138,26 @@ func readCompressedPayload(reader io.ReadCloser, err error, compression string) 
 	}
 	defer reader.Close()
 
-	decoded, err := io.ReadAll(reader)
+	decoded, err := readAllLimited(reader)
 	if err != nil {
 		return nil, fmt.Errorf("read %s payload: %w", compression, err)
 	}
 	return decoded, nil
+}
+
+func readAllLimited(reader io.Reader) ([]byte, error) {
+	decoded, err := io.ReadAll(io.LimitReader(reader, MaxDecompressedPayloadSize+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(decoded) > MaxDecompressedPayloadSize {
+		return nil, errPayloadTooLarge()
+	}
+	return decoded, nil
+}
+
+func errPayloadTooLarge() error {
+	return fmt.Errorf("payload exceeds maximum allowed size of %d bytes", MaxDecompressedPayloadSize)
 }
 
 func compressionParams(compression configcompression.Type, params configcompression.CompressionParams) configcompression.CompressionParams {

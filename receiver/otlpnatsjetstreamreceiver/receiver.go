@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/m3nowak/otelcol-nats/internal/natsjetstream"
-	"github.com/m3nowak/otelcol-nats/receiver/otlpnatsjetstreamreceiver/internal/metadata"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	"go.opentelemetry.io/collector/component"
@@ -25,9 +24,9 @@ import (
 
 var receiverRegistry = struct {
 	mu    sync.Mutex
-	items map[*Config]*receiverComponent
+	items map[component.ID]*receiverComponent
 }{
-	items: map[*Config]*receiverComponent{},
+	items: map[component.ID]*receiverComponent{},
 }
 
 type receiverComponent struct {
@@ -55,12 +54,12 @@ func getOrCreateReceiver(cfg *Config, set receiver.Settings) (*receiverComponent
 	receiverRegistry.mu.Lock()
 	defer receiverRegistry.mu.Unlock()
 
-	if existing := receiverRegistry.items[cfg]; existing != nil {
+	if existing := receiverRegistry.items[set.ID]; existing != nil {
 		return existing, nil
 	}
 
 	obsreport, err := receiverhelper.NewObsReport(receiverhelper.ObsReportSettings{
-		ReceiverID:             component.NewID(metadata.Type),
+		ReceiverID:             set.ID,
 		Transport:              "nats_jetstream",
 		ReceiverCreateSettings: set,
 	})
@@ -73,7 +72,7 @@ func getOrCreateReceiver(cfg *Config, set receiver.Settings) (*receiverComponent
 		set:       set,
 		obsreport: obsreport,
 	}
-	receiverRegistry.items[cfg] = rcv
+	receiverRegistry.items[set.ID] = rcv
 	return rcv, nil
 }
 
@@ -180,7 +179,7 @@ func (rcv *receiverComponent) Shutdown(ctx context.Context) error {
 	rcv.mu.Unlock()
 
 	if !wasStarted {
-		removeReceiver(rcv.cfg)
+		removeReceiver(rcv.set.ID)
 		return nil
 	}
 
@@ -195,17 +194,19 @@ func (rcv *receiverComponent) Shutdown(ctx context.Context) error {
 	}
 
 	if createdEphemeral && js != nil && streamName != "" && consumerName != "" {
-		if err := js.DeleteConsumer(context.Background(), streamName, consumerName); err != nil && !errors.Is(err, jetstream.ErrConsumerNotFound) {
+		if err := js.DeleteConsumer(ctx, streamName, consumerName); err != nil && !errors.Is(err, jetstream.ErrConsumerNotFound) {
 			shutdownErr = errors.Join(shutdownErr, err)
 		}
 	}
 
 	if conn != nil {
-		_ = conn.Drain()
+		if err := conn.Drain(); err != nil {
+			shutdownErr = errors.Join(shutdownErr, err)
+		}
 		conn.Close()
 	}
 
-	removeReceiver(rcv.cfg)
+	removeReceiver(rcv.set.ID)
 	return shutdownErr
 }
 
@@ -426,10 +427,10 @@ func (rcv *receiverComponent) consumeLogs(payload []byte) (ackAction, error) {
 	return ackActionAck, nil
 }
 
-func removeReceiver(cfg *Config) {
+func removeReceiver(id component.ID) {
 	receiverRegistry.mu.Lock()
 	defer receiverRegistry.mu.Unlock()
-	delete(receiverRegistry.items, cfg)
+	delete(receiverRegistry.items, id)
 }
 
 type ackAction int
