@@ -294,10 +294,8 @@ func appendVarzMetrics(builder *metricsBuilder, endpointID string, timestamp pco
 				builder.addGaugePoint("gnatsd_varz_"+fqn, fqn, timestamp, float64(parsed.UnixMilli()), map[string]string{"server_id": endpointID})
 				continue
 			}
-			builder.addGaugePoint("gnatsd_varz_"+fqn, fqn, timestamp, 1, map[string]string{
-				"server_id": endpointID,
-				"value":     typed,
-			})
+			// Non-timestamp string values are intentionally skipped as metrics
+			// because they would create high-cardinality label sets.
 		case map[string]any:
 			appendVarzMetrics(builder, endpointID, timestamp, typed, path...)
 		}
@@ -375,9 +373,7 @@ func appendJszMetrics(builder *metricsBuilder, endpointID, serverName string, ti
 
 			for _, source := range stream.Sources {
 				sourceLabels := mergeLabels(streamLabels, map[string]string{
-					"source_name":    source.Name,
-					"source_api":     source.externalAPI(),
-					"source_deliver": source.externalDeliver(),
+					"source_name": source.Name,
 				})
 				builder.addGaugePoint("jetstream_stream_source_lag", "Number of messages a stream source is behind", timestamp, float64(source.Lag), sourceLabels)
 				builder.addGaugePoint("jetstream_stream_source_active_duration_ns", "Stream source active duration in nanoseconds (-1 indicates inactive)", timestamp, float64(source.Active), sourceLabels)
@@ -385,9 +381,7 @@ func appendJszMetrics(builder *metricsBuilder, endpointID, serverName string, ti
 
 			if stream.Mirror != nil {
 				mirrorLabels := mergeLabels(streamLabels, map[string]string{
-					"mirror_name":    stream.Mirror.Name,
-					"mirror_api":     stream.Mirror.externalAPI(),
-					"mirror_deliver": stream.Mirror.externalDeliver(),
+					"mirror_name": stream.Mirror.Name,
 				})
 				builder.addGaugePoint("jetstream_stream_mirror_lag", "Number of messages a stream mirror is behind", timestamp, float64(stream.Mirror.Lag), mirrorLabels)
 				builder.addGaugePoint("jetstream_stream_mirror_active_duration_ns", "Stream mirror active duration in nanoseconds (-1 indicates inactive)", timestamp, float64(stream.Mirror.Active), mirrorLabels)
@@ -401,16 +395,10 @@ func appendJszMetrics(builder *metricsBuilder, endpointID, serverName string, ti
 					isConsumerLeader = boolString(consumerLeader == serverName)
 				}
 
-				consumerDescription := ""
-				if consumerInfo.Config != nil {
-					consumerDescription = consumerInfo.Config.Description
-				}
-
 				consumerLabels := mergeLabels(streamLabels, map[string]string{
 					"consumer_name":      consumerInfo.Name,
 					"consumer_leader":    consumerLeader,
 					"is_consumer_leader": isConsumerLeader,
-					"consumer_desc":      consumerDescription,
 				})
 
 				builder.addGaugePoint("jetstream_consumer_delivered_consumer_seq", "Latest sequence number of a stream consumer", timestamp, float64(consumerInfo.Delivered.ConsumerSeq), consumerLabels)
@@ -531,19 +519,14 @@ type jszStreamState struct {
 }
 
 type jszConsumerInfo struct {
-	Name           string             `json:"name"`
-	Config         *jszConsumerConfig `json:"config,omitempty"`
-	Delivered      jszSequenceInfo    `json:"delivered"`
-	AckFloor       jszSequenceInfo    `json:"ack_floor"`
-	NumAckPending  int                `json:"num_ack_pending"`
-	NumRedelivered int                `json:"num_redelivered"`
-	NumWaiting     int                `json:"num_waiting"`
-	NumPending     uint64             `json:"num_pending"`
-	Cluster        *jszClusterInfo    `json:"cluster,omitempty"`
-}
-
-type jszConsumerConfig struct {
-	Description string `json:"description,omitempty"`
+	Name           string          `json:"name"`
+	Delivered      jszSequenceInfo `json:"delivered"`
+	AckFloor       jszSequenceInfo `json:"ack_floor"`
+	NumAckPending  int             `json:"num_ack_pending"`
+	NumRedelivered int             `json:"num_redelivered"`
+	NumWaiting     int             `json:"num_waiting"`
+	NumPending     uint64          `json:"num_pending"`
+	Cluster        *jszClusterInfo `json:"cluster,omitempty"`
 }
 
 type jszSequenceInfo struct {
@@ -552,27 +535,7 @@ type jszSequenceInfo struct {
 }
 
 type jszStreamSourceInfo struct {
-	Name     string             `json:"name"`
-	External *jszExternalStream `json:"external,omitempty"`
-	Lag      uint64             `json:"lag"`
-	Active   time.Duration      `json:"active"`
-}
-
-type jszExternalStream struct {
-	APIPrefix     string `json:"api"`
-	DeliverPrefix string `json:"deliver"`
-}
-
-func (info *jszStreamSourceInfo) externalAPI() string {
-	if info == nil || info.External == nil {
-		return ""
-	}
-	return info.External.APIPrefix
-}
-
-func (info *jszStreamSourceInfo) externalDeliver() string {
-	if info == nil || info.External == nil {
-		return ""
-	}
-	return info.External.DeliverPrefix
+	Name   string        `json:"name"`
+	Lag    uint64        `json:"lag"`
+	Active time.Duration `json:"active"`
 }

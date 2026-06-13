@@ -52,6 +52,22 @@ func TestCompressionRoundTripMatchesCollectorTypes(t *testing.T) {
 	}
 }
 
+func TestDecompressPayloadRejectsOversizedPayloads(t *testing.T) {
+	t.Parallel()
+
+	// Compress a payload larger than the allowed limit.
+	payload := bytes.Repeat([]byte("x"), MaxDecompressedPayloadSize+1)
+	compressed, err := CompressPayload(payload, configcompression.TypeGzip, configcompression.CompressionParams{})
+	if err != nil {
+		t.Fatalf("compress oversized payload: %v", err)
+	}
+
+	_, err = DecompressPayload(compressed, "gzip")
+	if err == nil {
+		t.Fatal("expected error for oversized payload")
+	}
+}
+
 func TestDecompressPayloadWrapsReadErrorsWithCompressionContext(t *testing.T) {
 	t.Parallel()
 

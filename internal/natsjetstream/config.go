@@ -243,9 +243,21 @@ func Connect(ctx context.Context, cfg ClientConfig) (*nats.Conn, jetstream.JetSt
 		return nil, nil, err
 	}
 
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+
 	options, err := buildConnectionOptions(cfg)
 	if err != nil {
 		return nil, nil, err
+	}
+
+	if deadline, ok := ctx.Deadline(); ok {
+		if remaining := time.Until(deadline); remaining <= 0 {
+			return nil, nil, context.DeadlineExceeded
+		} else {
+			options = append(options, nats.Timeout(remaining))
+		}
 	}
 
 	connection, err := nats.Connect(strings.Join(cfg.Endpoints, ","), options...)
@@ -257,13 +269,6 @@ func Connect(ctx context.Context, cfg ClientConfig) (*nats.Conn, jetstream.JetSt
 	if err != nil {
 		connection.Close()
 		return nil, nil, fmt.Errorf("create jetstream client: %w", err)
-	}
-
-	if deadline, ok := ctx.Deadline(); ok {
-		if time.Until(deadline) <= 0 {
-			connection.Close()
-			return nil, nil, context.DeadlineExceeded
-		}
 	}
 
 	return connection, js, nil

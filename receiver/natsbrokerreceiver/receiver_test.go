@@ -98,10 +98,8 @@ func TestScrapeBuildsVarzAndJszMetrics(t *testing.T) {
 	assertGaugeMetric(t, metrics, "gnatsd_varz_in_msgs", 3, map[string]string{
 		"server_id": server.URL,
 	})
-	assertGaugeMetric(t, metrics, "gnatsd_varz_server_name", 1, map[string]string{
-		"server_id": server.URL,
-		"value":     "n1",
-	})
+	assertNoMetric(t, metrics, "gnatsd_varz_server_name")
+
 	assertGaugeMetric(t, metrics, "gnatsd_varz_start", float64(time.Date(2026, 4, 17, 15, 0, 0, 0, time.UTC).UnixMilli()), map[string]string{
 		"server_id": server.URL,
 	})
@@ -127,7 +125,6 @@ func TestScrapeBuildsVarzAndJszMetrics(t *testing.T) {
 		"server_id":          server.URL,
 		"stream_name":        "ORDERS",
 		"consumer_name":      "dur",
-		"consumer_desc":      "main consumer",
 		"is_consumer_leader": "true",
 	})
 }
@@ -187,4 +184,20 @@ func hasAttributes(attributes pcommon.Map, expected map[string]string) bool {
 		}
 	}
 	return true
+}
+
+func assertNoMetric(t *testing.T, metrics pmetric.Metrics, name string) {
+	t.Helper()
+
+	for i := 0; i < metrics.ResourceMetrics().Len(); i++ {
+		resourceMetrics := metrics.ResourceMetrics().At(i)
+		for j := 0; j < resourceMetrics.ScopeMetrics().Len(); j++ {
+			scopeMetrics := resourceMetrics.ScopeMetrics().At(j)
+			for k := 0; k < scopeMetrics.Metrics().Len(); k++ {
+				if scopeMetrics.Metrics().At(k).Name() == name {
+					t.Fatalf("unexpected metric %q found", name)
+				}
+			}
+		}
+	}
 }

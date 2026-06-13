@@ -3,10 +3,10 @@ package otlpnatsjetstreamreceiver
 import (
 	"context"
 
+	"github.com/m3nowak/otelcol-nats/receiver/otlpnatsjetstreamreceiver/internal/metadata"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/receiver"
-	"github.com/m3nowak/otelcol-nats/receiver/otlpnatsjetstreamreceiver/internal/metadata"
 )
 
 func NewFactory() receiver.Factory {

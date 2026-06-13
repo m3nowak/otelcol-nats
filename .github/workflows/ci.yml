@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Set up mise
+        uses: jdx/mise-action@v4
+        with:
+          install: true
+          cache: true
+
+      - name: Run gofmt check
+        run: mise run fmt-check
+
+      - name: Run go vet
+        run: mise run vet
+
+      - name: Run unit tests
+        run: mise run test -- -count=1
+
+      - name: Run unit tests with race detector
+        run: mise run test-race -- -count=1
+
+      - name: Build collector binary
+        run: mise run build
+
+      - name: Start NATS server for integration tests
+        run: |
+          mkdir -p /tmp/nats-ci
+          nats-server -js -p 4222 -m 8222 -sd /tmp/nats-ci &
+          sleep 1
+
+      - name: Run integration tests
+        run: mise run test-integration
